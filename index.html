@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Simulador de servidor – Derivación implícita</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1b2430;--mut:#667085;--line:#e3e7ee;--cur:#2563eb;--pt:#e11d48;--tan:#f59e0b;--ok:#16a34a;--warn:#d97706;--bad:#dc2626}
+@media(prefers-color-scheme:dark){:root{--bg:#0f141b;--card:#171e28;--ink:#e8edf4;--mut:#93a0b3;--line:#2a3441;--cur:#60a5fa;--pt:#fb7185;--tan:#fbbf24;--ok:#4ade80;--warn:#fbbf24;--bad:#f87171}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.wrap{max-width:1080px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:22px;margin:0 0 2px}h2{font-size:15px;margin:0 0 10px}
+.sub{color:var(--mut);margin:0 0 16px}
+.grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px}
+@media(max-width:820px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+canvas{width:100%;display:block;touch-action:none;cursor:grab}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:7px 12px;border-radius:8px;cursor:pointer}
+button.on{background:var(--cur);color:#fff;border-color:var(--cur)}
+input[type=range]{flex:1;min-width:140px;accent-color:var(--cur)}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.kpi{border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.kpi small{color:var(--mut);display:block;font-size:12px}.kpi b{font-size:20px;font-variant-numeric:tabular-nums}
+.steps div{padding:6px 0;border-top:1px dashed var(--line);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13.5px}
+.steps div:first-child{border:0}
+.badge{display:inline-block;padding:3px 10px;border-radius:99px;font-size:13px;font-weight:600;color:#fff}
+.note{color:var(--mut);font-size:13px;margin-top:8px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:13.5px}
+th,td{padding:5px 6px;text-align:right;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}
+tr.cur td{background:color-mix(in srgb,var(--pt) 12%,transparent)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Simulación de servidor: x² + y² = 100</h1>
+<p class="sub">Cálculo 1 · Derivación implícita aplicada al balance CPU (x) – RAM (y). Arrastra el punto sobre la curva, usa el deslizador o activa la simulación.</p>
+
+<div class="grid">
+  <div class="card">
+    <h2>Plano cartesiano (primer cuadrante)</h2>
+    <canvas id="cv" width="640" height="560"></canvas>
+    <div class="row">
+      <span>CPU x =</span><input id="sl" type="range" min="0.5" max="9.95" step="0.01" value="6">
+    </div>
+    <div class="row">
+      <button id="bSim">▶ Simular servidor</button>
+      <button id="bReset">Volver a (6, 8)</button>
+      <label><input id="cTan" type="checkbox" checked> tangente</label>
+    </div>
+    <div class="note">Modelo de capacidad: x = uso de CPU, y = uso de RAM, 100 = límite del modelo (radio 10).</div>
+  </div>
+
+  <div style="display:grid;gap:14px;align-content:start">
+    <div class="card">
+      <div class="kpis">
+        <div class="kpi"><small>CPU (x)</small><b id="kx">6.00</b></div>
+        <div class="kpi"><small>RAM (y)</small><b id="ky">8.00</b></div>
+        <div class="kpi"><small>dy/dx</small><b id="km">-0.75</b></div>
+      </div>
+      <div id="state"></div>
+      <p class="note" id="interp"></p>
+    </div>
+
+    <div class="card">
+      <h2>Procedimiento de derivación implícita (en vivo)</h2>
+      <div class="steps">
+        <div>0) x² + y² = 100</div>
+        <div>1) d/dx(x²) + d/dx(y²) = d/dx(100)</div>
+        <div>2) 2x + 2y·(dy/dx) = 0</div>
+        <div>3) dy/dx = −2x / 2y = −x / y</div>
+        <div id="eval">4) …</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Tasa de cambio a lo largo de la curva</h2>
+      <canvas id="hist" width="520" height="140" style="cursor:default"></canvas>
+      <div class="note">Pendiente dy/dx en el tiempo (modo simulación).</div>
+    </div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:14px">
+  <h2>Tabla de puntos de operación</h2>
+  <table id="tbl"><thead><tr><th>CPU x</th><th>RAM y</th><th>dy/dx = −x/y</th><th>Δy si x sube 0.1</th></tr></thead><tbody></tbody></table>
+  <div class="note">Δy ≈ (dy/dx)·Δx es la aproximación lineal (recta tangente); sirve para estimar la sensibilidad ante un aumento de carga.</div>
+</div>
+</div>
+
+<script>
+const R=10, cv=document.getElementById('cv'), g=cv.getContext('2d');
+const hv=document.getElementById('hist'), h=hv.getContext('2d');
+const $=id=>document.getElementById(id);
+let x=6, sim=false, t=0, hist=[];
+const yOf=x=>Math.sqrt(Math.max(R*R-x*x,0));
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+// geometría del plano: 0..12 en ambos ejes
+const M=44, MAXV=12;
+const W=()=>cv.width, H=()=>cv.height;
+const sx=v=>M+v/MAXV*(W()-M-16), sy=v=>H()-M-v/MAXV*(H()-M-16);
+
+function draw(){
+  const ink=css('--ink'),mut=css('--mut'),line=css('--line');
+  g.clearRect(0,0,W(),H());
+  g.font='13px system-ui';g.lineWidth=1;
+  for(let v=0;v<=MAXV;v+=2){
+    g.strokeStyle=line;g.beginPath();g.moveTo(sx(v),sy(0));g.lineTo(sx(v),sy(MAXV));g.moveTo(sx(0),sy(v));g.lineTo(sx(MAXV),sy(v));g.stroke();
+    g.fillStyle=mut;g.textAlign='center';g.fillText(v,sx(v),sy(0)+18);g.textAlign='right';g.fillText(v,sx(0)-8,sy(v)+4);
+  }
+  g.strokeStyle=ink;g.lineWidth=1.5;g.beginPath();g.moveTo(sx(0),sy(MAXV));g.lineTo(sx(0),sy(0));g.lineTo(sx(MAXV),sy(0));g.stroke();
+  g.fillStyle=ink;g.textAlign='center';g.fillText('CPU (x)',sx(MAXV/2),H()-6);
+  g.save();g.translate(12,sy(MAXV/2));g.rotate(-Math.PI/2);g.fillText('RAM (y)',0,0);g.restore();
+  // curva
+  g.strokeStyle=css('--cur');g.lineWidth=3;g.beginPath();
+  for(let i=0;i<=200;i++){const a=i/200*Math.PI/2;const px=sx(R*Math.cos(a)),py=sy(R*Math.sin(a));i?g.lineTo(px,py):g.moveTo(px,py)}
+  g.stroke();
+  g.fillStyle=css('--cur');g.textAlign='left';g.fillText('x² + y² = 100',sx(7.4),sy(8.3));
+  const y=yOf(x), m=-x/y;
+  // tangente
+  if($('cTan').checked){
+    const d=2.6, dx=d/Math.sqrt(1+m*m);
+    g.strokeStyle=css('--tan');g.lineWidth=2.5;g.setLineDash([7,5]);g.beginPath();
+    g.moveTo(sx(x-dx),sy(y-m*dx));g.lineTo(sx(x+dx),sy(y+m*dx));g.stroke();g.setLineDash([]);
+  }
+  // guías
+  g.strokeStyle=css('--pt');g.lineWidth=1;g.setLineDash([3,4]);g.beginPath();
+  g.moveTo(sx(x),sy(0));g.lineTo(sx(x),sy(y));g.lineTo(sx(0),sy(y));g.stroke();g.setLineDash([]);
+  // punto
+  g.fillStyle=css('--pt');g.beginPath();g.arc(sx(x),sy(y),8,0,7);g.fill();
+  g.fillStyle=ink;g.font='bold 14px system-ui';g.textAlign='left';
+  g.fillText(`(${x.toFixed(2)}, ${y.toFixed(2)})  m = ${m.toFixed(2)}`,sx(x)+14,sy(y)-12);
+}
+
+function drawHist(){
+  const w=hv.width,hh=hv.height;h.clearRect(0,0,w,hh);
+  h.strokeStyle=css('--line');h.lineWidth=1;h.beginPath();h.moveTo(0,hh/2);h.lineTo(w,hh/2);h.stroke();
+  h.fillStyle=css('--mut');h.font='11px system-ui';h.fillText('-1',4,hh/2+12);h.fillText('0',4,hh-4);h.fillText('-4',4,12);
+  if(hist.length<2)return;
+  h.strokeStyle=css('--tan');h.lineWidth=2;h.beginPath();
+  hist.forEach((m,i)=>{const px=i/(120-1)*w, py=hh-4-(Math.max(Math.min(-m,4),0)/4)*(hh-16);i?h.lineTo(px,py):h.moveTo(px,py)});
+  h.stroke();
+}
+
+function update(){
+  const y=yOf(x), m=-x/y, use=Math.hypot(x,y)/R*100;
+  $('kx').textContent=x.toFixed(2);$('ky').textContent=y.toFixed(2);$('km').textContent=m.toFixed(2);
+  $('sl').value=x;
+  let lvl,col,txt;
+  if(m>-0.5){lvl='Carga dominada por RAM';col='--cur';txt='La RAM está alta y la curva casi plana: subir CPU casi no obliga a bajar RAM.'}
+  else if(m>-2){lvl='Balanceado';col='--ok';txt='CPU y RAM comparten la carga de forma equilibrada.'}
+  else if(m>-5){lvl='CPU alta';col='--warn';txt='Subir un poco la CPU obliga a reducir bastante la RAM: el sistema es sensible.'}
+  else{lvl='Zona crítica de CPU';col='--bad';txt='Cerca del límite de CPU la pendiente se dispara: pequeños aumentos de carga provocan grandes cambios en RAM.'}
+  $('state').innerHTML=`<span class="badge" style="background:var(${col})">${lvl}</span>`;
+  $('interp').textContent=`${txt} Si x aumenta 1 unidad, y varía aprox. ${m.toFixed(2)} unidades.`;
+  $('eval').textContent=`4) en (${x.toFixed(2)}, ${y.toFixed(2)}): dy/dx = −${x.toFixed(2)}/${y.toFixed(2)} = ${m.toFixed(2)}`;
+  draw();drawHist();tbl();
+}
+
+function tbl(){
+  const pts=[1,2,3,4,5,6,7,8,9,9.5].map(v=>v);
+  let near=pts.reduce((a,b)=>Math.abs(b-x)<Math.abs(a-x)?b:a);
+  $('tbl').tBodies[0].innerHTML=pts.map(v=>{const y=yOf(v),m=-v/y;
+    return `<tr class="${v===near?'cur':''}"><td>${v.toFixed(1)}</td><td>${y.toFixed(2)}</td><td>${m.toFixed(2)}</td><td>${(m*0.1).toFixed(3)}</td></tr>`}).join('');
+}
+
+// interacción
+function setFromPointer(e){
+  const r=cv.getBoundingClientRect(), k=cv.width/r.width;
+  const px=(e.clientX-r.left)*k, py=(e.clientY-r.top)*k;
+  const vx=(px-M)/(W()-M-16)*MAXV, vy=(H()-M-py)/(H()-M-16)*MAXV;
+  const a=Math.min(Math.max(Math.atan2(Math.max(vy,0.05),Math.max(vx,0.05)),0.05),Math.PI/2-0.05);
+  x=R*Math.cos(a);sim=false;$('bSim').classList.remove('on');$('bSim').textContent='▶ Simular servidor';update();
+}
+let drag=false;
+cv.addEventListener('pointerdown',e=>{drag=true;cv.setPointerCapture(e.pointerId);cv.style.cursor='grabbing';setFromPointer(e)});
+cv.addEventListener('pointermove',e=>{if(drag)setFromPointer(e)});
+cv.addEventListener('pointerup',()=>{drag=false;cv.style.cursor='grab'});
+$('sl').oninput=e=>{x=+e.target.value;update()};
+$('cTan').onchange=update;
+$('bReset').onclick=()=>{x=6;update()};
+$('bSim').onclick=()=>{sim=!sim;$('bSim').classList.toggle('on',sim);$('bSim').textContent=sim?'⏸ Detener simulación':'▶ Simular servidor'};
+
+// simulación: la carga oscila + ruido, siempre sobre la curva
+setInterval(()=>{
+  if(!sim)return;
+  t+=0.06;
+  const target=5+3.6*Math.sin(t)+1.2*Math.sin(2.7*t)+(Math.random()-.5)*0.6;
+  x=Math.min(9.7,Math.max(0.8,target));
+  hist.push(-x/yOf(x));if(hist.length>120)hist.shift();
+  update();
+},60);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',update);
+update();
+</script>
+</body>
+</html>
